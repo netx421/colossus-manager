@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Manager
+Comment=Lightweight GTK3 file manager
+Exec=manager %U
+Icon=system-file-manager
+Terminal=false
+Categories=Utility;FileManager;System;
+StartupNotify=true
+MimeType=inode/directory;
+Keywords=file;files;browser;manager;thunar;
