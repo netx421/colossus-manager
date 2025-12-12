@@ -1,80 +1,126 @@
 #!/usr/bin/env bash
-set -euo pipefail
+set -e
 
-APP="manager"
-DESKTOP="manager.desktop"
+# Build artifact name from Makefile
+BIN_BUILD="manager"
+# Name of the installed executable
+BIN_INSTALL="manager"
+# Desktop entry filename (repo root)
+DESKTOP_FILE="manager.desktop"
 
-need() { command -v "$1" >/dev/null 2>&1 || { echo "Missing command: $1"; exit 1; }; }
+echo "[CM-010] INITIALIZING INSTALLATION SEQUENCE..."
+sleep 1
 
-detect_pm() {
-  if command -v pacman >/dev/null 2>&1; then echo pacman; return; fi
-  if command -v apt-get >/dev/null 2>&1; then echo apt; return; fi
-  if command -v dnf >/dev/null 2>&1; then echo dnf; return; fi
-  if command -v zypper >/dev/null 2>&1; then echo zypper; return; fi
-  echo unknown
-}
+# --------------------------------------------------------------------
+#  PACKAGE ACQUISITION
+# --------------------------------------------------------------------
+echo "[CM-010] DETECTING HOST DISTRIBUTION..."
 
-install_deps() {
-  local pm; pm="$(detect_pm)"
-  echo "==> Installing dependencies ($pm)"
+if command -v pacman &>/dev/null; then
+    echo "[CM-010] ARCH LINUX / MANJARO DETECTED"
+    sudo pacman -S --needed --noconfirm \
+        base-devel \
+        gtk3 \
+        glib2 \
+        gvfs \
+        udisks2 \
+        polkit \
+        xdg-utils \
+        pkgconf
 
-  case "$pm" in
-    pacman)
-      sudo pacman -Syu --needed --noconfirm \
-        base-devel pkgconf gtk3 glib2 gvfs udisks2 polkit xdg-utils
-      # Optional, for SMB mounts:
-      sudo pacman -S --needed --noconfirm gvfs-smb || true
-      ;;
-    apt)
-      sudo apt-get update
-      sudo apt-get install -y \
-        build-essential make pkg-config \
-        libgtk-3-dev libglib2.0-dev \
-        gvfs udisks2 policykit-1 xdg-utils
-      ;;
-    dnf)
-      sudo dnf install -y \
-        gcc-c++ make pkgconf-pkg-config \
-        gtk3-devel glib2-devel \
-        gvfs udisks2 polkit xdg-utils
-      ;;
-    zypper)
-      sudo zypper install -y \
-        gcc-c++ make pkg-config \
-        gtk3-devel glib2-devel \
-        gvfs udisks2 polkit xdg-utils
-      ;;
-    *)
-      echo "!! Unsupported package manager."
-      echo "   Install manually: g++ make pkg-config gtk3 glib2 gvfs udisks2 polkit xdg-utils"
-      ;;
-  esac
-}
+    # Optional: SMB mounts (safe if missing)
+    sudo pacman -S --needed --noconfirm gvfs-smb || true
 
-main() {
-  need make
+elif command -v apt &>/dev/null; then
+    echo "[CM-010] DEBIAN / UBUNTU / LINUX MINT DETECTED"
+    sudo apt update
+    sudo apt install -y \
+        build-essential \
+        make \
+        pkg-config \
+        libgtk-3-dev \
+        libglib2.0-dev \
+        gvfs \
+        udisks2 \
+        policykit-1 \
+        xdg-utils
 
-  [[ -f "main.cpp" ]] || { echo "Run this from the repo root (where main.cpp is)."; exit 1; }
-  [[ -f "$DESKTOP" ]] || { echo "Missing $DESKTOP in repo root."; exit 1; }
+elif command -v dnf &>/dev/null; then
+    echo "[CM-010] FEDORA DETECTED"
+    sudo dnf install -y \
+        gcc-c++ \
+        make \
+        pkgconf-pkg-config \
+        gtk3-devel \
+        glib2-devel \
+        gvfs \
+        udisks2 \
+        polkit \
+        xdg-utils
 
-  install_deps
+elif command -v zypper &>/dev/null; then
+    echo "[CM-010] OPENSUSE DETECTED"
+    sudo zypper install -y \
+        gcc-c++ \
+        make \
+        pkg-config \
+        gtk3-devel \
+        glib2-devel \
+        gvfs \
+        udisks2 \
+        polkit \
+        xdg-utils
 
-  echo "==> Building"
-  make clean >/dev/null 2>&1 || true
-  make
+else
+    echo "[CM-010] ERROR: Unsupported Linux distribution."
+    echo "Install the following dependencies manually:"
+    echo "    GTK3, GLib/GIO, gvfs, udisks2, polkit, xdg-utils, pkg-config, C++ build tools"
+    exit 1
+fi
 
-  echo "==> Installing to /usr/local"
-  sudo install -m 0755 "./$APP" "/usr/local/bin/$APP"
-  sudo install -m 0644 "./$DESKTOP" "/usr/local/share/applications/$DESKTOP"
+echo "[CM-010] SYSTEM DEPENDENCIES VERIFIED."
 
-  # Refresh desktop database (harmless if not present)
-  if command -v update-desktop-database >/dev/null 2>&1; then
-    sudo update-desktop-database /usr/local/share/applications >/dev/null 2>&1 || true
-  fi
+# --------------------------------------------------------------------
+#  BUILD PROCESS
+# --------------------------------------------------------------------
+echo "[CM-010] COMMENCING BUILD OF FILE MANAGEMENT NODE..."
 
-  echo "==> Done."
-  echo "Launch from rofi/wofi/app menu: Manager"
-  echo "Or run: manager"
-}
+make clean || true
+make
 
-main "$@"
+if [ ! -f "$BIN_BUILD" ]; then
+    echo "[CM-010] ERROR: Build failed. Binary '$BIN_BUILD' not found."
+    exit 1
+fi
+
+echo "[CM-010] BUILD SUCCESSFUL. BINARY READY: $BIN_BUILD"
+
+# --------------------------------------------------------------------
+#  INSTALLATION PROCEDURE
+# --------------------------------------------------------------------
+echo "[CM-010] INSTALLING SYSTEM FILES..."
+
+# Install executable
+sudo cp "$BIN_BUILD" /usr/local/bin/"$BIN_INSTALL"
+sudo chmod +x /usr/local/bin/"$BIN_INSTALL"
+
+# Install .desktop entry for drun / app menus
+# Use /usr/share/applications (most universal and matches your NAN approach)
+if [ -f "$DESKTOP_FILE" ]; then
+    echo "[CM-010] INSTALLING DESKTOP ENTRY..."
+    sudo mkdir -p /usr/share/applications
+    sudo cp "$DESKTOP_FILE" /usr/share/applications/manager.desktop
+else
+    echo "[CM-010] WARNING: $DESKTOP_FILE not found; skipping desktop entry install."
+fi
+
+# Refresh desktop database if available
+if command -v update-desktop-database &>/dev/null; then
+    sudo update-desktop-database /usr/share/applications >/dev/null 2>&1 || true
+fi
+
+echo "[CM-010] INSTALLATION COMPLETE."
+echo "[CM-010] EXECUTABLE:     /usr/local/bin/$BIN_INSTALL"
+echo "[CM-010] DESKTOP ENTRY:  /usr/share/applications/manager.desktop"
+echo "[CM-010] YOU MAY NOW LAUNCH VIA: 'manager' or from drun/app menu as 'Manager'."
+echo "[CM-010] END OF LINE."
